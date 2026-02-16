@@ -1,0 +1,117 @@
+/* Voice Out Loud Extension - Content Styles */
+
+/* Speaker button in post action bars */
+.vol-speaker-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 20px;
+  opacity: 0.7;
+  display: inline;
+  transition: opacity 0.2s ease;
+}
+
+.vol-speaker-btn:hover {
+  opacity: 1;
+}
+
+/* Voice picker dropdown */
+.vol-voice-picker {
+  position: absolute;
+  z-index: 10000;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  max-height: 250px;
+  overflow-y: auto;
+  min-width: 180px;
+  animation: vol-fadeIn 0.2s ease forwards;
+}
+
+/* Individual voice option in picker */
+.vol-voice-option {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.vol-voice-option:hover {
+  background-color: #f0eaff;
+}
+
+/* Voice icon emoji */
+.vol-voice-option .vol-voice-icon {
+  font-size: 18px;
+}
+
+/* Voice name text */
+.vol-voice-option .vol-voice-name {
+  color: #333;
+}
+
+/* Floating series bar for hashtag series mode */
+.vol-series-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #6C5CE7;
+  color: white;
+  border-radius: 24px;
+  padding: 10px 20px;
+  box-shadow: 0 4px 12px rgba(108, 92, 231, 0.3);
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  animation: vol-fadeIn 0.3s ease forwards;
+}
+
+/* Control buttons in series bar */
+.vol-series-bar button {
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease;
+}
+
+.vol-series-bar button:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Progress text in series bar */
+.vol-series-bar .vol-series-progress {
+  font-weight: 600;
+}
+
+/* Series bar when complete */
+.vol-series-bar.vol-complete {
+  background: #00B894;
+}
+
+/* Fade in animation */
+@keyframes vol-fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

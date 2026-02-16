@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Out Loud</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <h1>🔊 Voice Out Loud</h1>
+        <span class="version-badge">v1.0</span>
+    </div>
+
+    <!-- Tab Navigation -->
+    <div class="tab-bar">
+        <button class="tab-button active" data-tab="voices">Voices</button>
+        <button class="tab-button" data-tab="marketplace">Marketplace</button>
+        <button class="tab-button" data-tab="settings">Settings</button>
+    </div>
+
+    <!-- Tab Content -->
+    <div id="tab-voices" class="tab-content active"></div>
+    <div id="tab-marketplace" class="tab-content"></div>
+    <div id="tab-settings" class="tab-content"></div>
+
+    <!-- Scripts -->
+    <script src="../lib/voices.js"></script>
+    <script src="../lib/storage.js"></script>
+    <script src="popup.js"></script>
+</body>
+</html>
