@@ -46,21 +46,52 @@ function volExtractText(postEl) {
 /**
  * Extract profile/author name from a post element
  * @param {HTMLElement} postEl - The post container element
+ * @param {boolean} [forSeries=false] - If true, use stricter name extraction (user only, not group)
  * @returns {string} The profile name
  */
-function volExtractProfileName(postEl) {
+function volExtractProfileName(postEl, forSeries = false) {
   if (VOL_PLATFORM === 'facebook') {
     // Facebook: profile name is usually in a link or header area
     const nameLink = postEl.querySelector('[data-testid="post_profile_header_name"]');
     if (nameLink) {
       return nameLink.textContent.trim();
     }
-    // Fallback: look for the first strong tag or link in header
-    const header = postEl.querySelector('header');
-    if (header) {
-      const name = header.querySelector('strong') || header.querySelector('a');
-      if (name) {
-        return name.textContent.trim();
+
+    // For series mode, try to find actual user name instead of group name
+    if (forSeries) {
+      const header = postEl.querySelector('header');
+      if (header) {
+        // Try h3 or h4 links (often the user name in group posts)
+        const userLink = header.querySelector('h3 a') || header.querySelector('h4 a');
+        if (userLink && userLink.textContent.trim()) {
+          return userLink.textContent.trim();
+        }
+
+        // Try to find the first user profile link (not group link)
+        const links = header.querySelectorAll('a');
+        for (let link of links) {
+          const href = link.getAttribute('href') || '';
+          const text = link.textContent.trim();
+          // Prefer links that don't point to groups and have text
+          if (text && !href.includes('/groups/')) {
+            return text;
+          }
+        }
+
+        // Fall back to first strong or any link
+        const name = header.querySelector('strong') || header.querySelector('a');
+        if (name) {
+          return name.textContent.trim();
+        }
+      }
+    } else {
+      // Standard behavior: look for the first strong tag or link in header
+      const header = postEl.querySelector('header');
+      if (header) {
+        const name = header.querySelector('strong') || header.querySelector('a');
+        if (name) {
+          return name.textContent.trim();
+        }
       }
     }
     return 'Unknown';
@@ -82,32 +113,13 @@ function volExtractProfileName(postEl) {
 
 /**
  * Find the action bar where we should inject the speaker button
+ * For reliability, simply return the post element itself.
+ * The button will be positioned absolutely within the post.
  * @param {HTMLElement} postEl - The post container element
- * @returns {HTMLElement|null} The action bar element
+ * @returns {HTMLElement|null} The post element itself
  */
 function volFindActionBar(postEl) {
-  if (VOL_PLATFORM === 'facebook') {
-    // Facebook: action bar is the div with like/comment/share buttons
-    const actionBar = postEl.querySelector('[role="toolbar"]');
-    if (actionBar) {
-      return actionBar;
-    }
-    // Fallback: look for the footer area
-    return postEl.querySelector('footer');
-  } else if (VOL_PLATFORM === 'twitter') {
-    // X/Twitter: action bar is the div with data-testid="test_id_actionbar"
-    const actionBar = postEl.querySelector('[data-testid="test_id_actionbar"]');
-    if (actionBar) {
-      return actionBar;
-    }
-    // Fallback: look for any div with buttons at the bottom
-    const bottomDiv = postEl.querySelector('div[class*="action"]');
-    if (bottomDiv) {
-      return bottomDiv;
-    }
-    return postEl;
-  }
-  return null;
+  return postEl || null;
 }
 
 /**
@@ -127,7 +139,8 @@ function volGetHashtagPosts(hashtag) {
     const text = volExtractText(postEl);
     // Check if post contains the hashtag (case-insensitive)
     if (text.toLowerCase().includes(`#${hashtag.toLowerCase()}`)) {
-      const profileName = volExtractProfileName(postEl);
+      // For hashtag series, use forSeries=true to extract user name instead of group name
+      const profileName = volExtractProfileName(postEl, true);
       posts.push({ profileName, text });
     }
   });
@@ -272,7 +285,7 @@ function volCreateSpeakerButton(postEl) {
 }
 
 /**
- * Inject speaker button into a post's action bar
+ * Inject speaker button into a post as an absolutely positioned floating button
  * @param {HTMLElement} postEl - The post element
  */
 function volInjectSpeakerButton(postEl) {
@@ -284,22 +297,27 @@ function volInjectSpeakerButton(postEl) {
   // Mark as processed
   postEl.setAttribute('data-vol-processed', 'true');
 
-  // Find action bar
-  const actionBar = volFindActionBar(postEl);
-  if (!actionBar) {
-    console.warn('Could not find action bar for post');
+  if (!postEl) {
     return;
+  }
+
+  // Ensure post has position context for absolute positioning
+  const positionValue = window.getComputedStyle(postEl).position;
+  if (positionValue === 'static') {
+    postEl.style.position = 'relative';
   }
 
   // Create and inject button
   const button = volCreateSpeakerButton(postEl);
 
-  // Prepend button to action bar
-  if (actionBar.firstChild) {
-    actionBar.insertBefore(button, actionBar.firstChild);
-  } else {
-    actionBar.appendChild(button);
-  }
+  // Style button for absolute positioning in top-right corner
+  button.style.position = 'absolute';
+  button.style.top = '8px';
+  button.style.right = '8px';
+  button.style.zIndex = '100';
+
+  // Append directly to post
+  postEl.appendChild(button);
 }
 
 // ========================================
