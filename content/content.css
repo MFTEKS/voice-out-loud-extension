@@ -1,64 +1,108 @@
 /* Voice Out Loud Extension - Content Styles */
 
-/* Speaker button in post action bars */
-.vol-speaker-btn {
+/* ── Speaker button injected into each post ──────────────────────── */
+/* Class matches the one assigned in content.js (vol-speaker-button) */
+.vol-speaker-button {
   background: transparent;
   border: none;
   cursor: pointer;
   font-size: 20px;
   opacity: 0.7;
-  display: inline;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: opacity 0.2s ease;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 100;
+  padding: 8px;
 }
 
-.vol-speaker-btn:hover {
+.vol-speaker-button:hover {
   opacity: 1;
 }
 
-/* Voice picker dropdown */
-.vol-voice-picker {
-  position: absolute;
-  z-index: 10000;
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  max-height: 250px;
-  overflow-y: auto;
-  min-width: 180px;
-  animation: vol-fadeIn 0.2s ease forwards;
+/* ── Floating playback control bar (single-post mode) ─────────────── */
+.vol-playback-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #6C5CE7 0%, #a29bfe 100%);
+  color: white;
+  border-radius: 28px;
+  padding: 10px 16px;
+  box-shadow: 0 4px 16px rgba(108, 92, 231, 0.35);
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  animation: vol-slideUp 0.25s ease forwards;
 }
 
-/* Individual voice option in picker */
-.vol-voice-option {
-  padding: 8px 12px;
+/* Label showing current playback state */
+.vol-pb-label {
+  margin-right: 4px;
+}
+
+/* Speed control cluster */
+.vol-pb-speed {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 16px;
+  padding: 2px 6px;
+}
+
+/* Speed value display (e.g. "1.0x") */
+.vol-pb-speed-value {
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 36px;
+  text-align: center;
+}
+
+/* All control buttons inside the playback bar */
+.vol-pb-btn {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: white;
   cursor: pointer;
-  font-family: system-ui, -apple-system, sans-serif;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
   font-size: 14px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
   transition: background-color 0.15s ease;
+  flex-shrink: 0;
+  padding: 0;
 }
 
-.vol-voice-option:hover {
-  background-color: #f0eaff;
+.vol-pb-btn:hover {
+  background: rgba(255, 255, 255, 0.35);
 }
 
-/* Voice icon emoji */
-.vol-voice-option .vol-voice-icon {
-  font-size: 18px;
+/* Speed step buttons are slightly smaller */
+.vol-pb-speed .vol-pb-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
 }
 
-/* Voice name text */
-.vol-voice-option .vol-voice-name {
-  color: #333;
-}
-
-/* Floating series bar for hashtag series mode */
+/* ── Floating series bar (hashtag series mode) ────────────────────── */
 .vol-series-bar {
   position: fixed;
   bottom: 20px;
   left: 50%;
+  /* translateX(-50%) must always be present; animation adds translateY on top */
   transform: translateX(-50%);
   background: #6C5CE7;
   color: white;
@@ -71,10 +115,16 @@
   gap: 12px;
   font-family: system-ui, -apple-system, sans-serif;
   font-size: 14px;
-  animation: vol-fadeIn 0.3s ease forwards;
+  animation: vol-slideUp 0.3s ease forwards;
 }
 
-/* Control buttons in series bar */
+/* Status / progress text in the series bar */
+/* Class matches vol-series-status assigned in content.js */
+.vol-series-bar .vol-series-status {
+  font-weight: 600;
+}
+
+/* Control buttons inside the series bar */
 .vol-series-bar button {
   background: rgba(255, 255, 255, 0.2);
   color: white;
@@ -91,27 +141,23 @@
 }
 
 .vol-series-bar button:hover {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.35);
 }
 
-/* Progress text in series bar */
-.vol-series-bar .vol-series-progress {
-  font-weight: 600;
-}
-
-/* Series bar when complete */
+/* Series bar in completed state */
 .vol-series-bar.vol-complete {
   background: #00B894;
 }
 
-/* Fade in animation */
-@keyframes vol-fadeIn {
+/* ── Shared animation ─────────────────────────────────────────────── */
+/* Uses translateX(-50%) so centering via left:50% is preserved */
+@keyframes vol-slideUp {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateX(-50%) translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateX(-50%) translateY(0);
   }
 }

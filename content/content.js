@@ -1,6 +1,8 @@
 /**
  * Voice Out Loud Content Script
- * Injected into Facebook and X/Twitter pages to detect posts and add voice playback functionality
+ * Injected into Facebook and X/Twitter pages to detect posts and add voice playback functionality.
+ * Voice selection happens in the extension popup; clicking the speaker button immediately plays
+ * using the saved preference — no per-click dropdown is shown.
  */
 
 // Platform detection
@@ -46,7 +48,7 @@ function volExtractText(postEl) {
 /**
  * Extract profile/author name from a post element
  * @param {HTMLElement} postEl - The post container element
- * @param {boolean} [forSeries=false] - If true, use stricter name extraction (user only, not group)
+ * @param {boolean} [forSeries=false] - If true, prefer the user name over the group name
  * @returns {string} The profile name
  */
 function volExtractProfileName(postEl, forSeries = false) {
@@ -112,17 +114,6 @@ function volExtractProfileName(postEl, forSeries = false) {
 }
 
 /**
- * Find the action bar where we should inject the speaker button
- * For reliability, simply return the post element itself.
- * The button will be positioned absolutely within the post.
- * @param {HTMLElement} postEl - The post container element
- * @returns {HTMLElement|null} The post element itself
- */
-function volFindActionBar(postEl) {
-  return postEl || null;
-}
-
-/**
  * Scan DOM for posts containing a specific hashtag
  * @param {string} hashtag - The hashtag to search for (without #)
  * @returns {Array} Array of post objects with {profileName, text}
@@ -149,82 +140,143 @@ function volGetHashtagPosts(hashtag) {
 }
 
 // ========================================
-// Voice Picker Dropdown
+// Dark Mode Detection
 // ========================================
 
 /**
- * Create and show a voice picker dropdown
- * @param {string} text - The text to speak
- * @param {HTMLElement} triggerButton - The button that triggered the picker
- * @param {Array} availableVoices - Array of voice objects from VOL_getAvailableVoices
+ * Detect if the page is in dark mode.
+ * Prioritizes site-specific checks over OS-level prefers-color-scheme.
+ * @returns {boolean} True if dark mode is detected
  */
-function volShowVoicePicker(text, triggerButton, availableVoices) {
-  // Remove any existing picker
-  const existingPicker = document.querySelector('.vol-voice-picker');
-  if (existingPicker) {
-    existingPicker.remove();
+function volIsDarkMode() {
+  const html = document.documentElement;
+  const body = document.body;
+
+  // Facebook: check for dark mode class
+  if (html.classList.contains('__fb-dark-mode')) {
+    return true;
   }
 
-  // Create picker container
-  const picker = document.createElement('div');
-  picker.className = 'vol-voice-picker';
-  picker.style.cssText = `
-    position: absolute;
-    background: white;
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    z-index: 10000;
-    min-width: 200px;
-    max-height: 300px;
-    overflow-y: auto;
-  `;
+  // Twitter/X: check data attributes
+  if (html.getAttribute('data-color-mode') === 'dark' ||
+      body.getAttribute('data-color-mode') === 'dark' ||
+      html.getAttribute('data-theme') === 'dark' ||
+      body.getAttribute('data-theme') === 'dark') {
+    return true;
+  }
 
-  // Add voice options
-  availableVoices.forEach(voice => {
-    const option = document.createElement('div');
-    option.style.cssText = `
-      padding: 10px 12px;
-      cursor: pointer;
-      border-bottom: 1px solid #eee;
-      font-size: 14px;
-      transition: background 0.2s;
-    `;
-    option.textContent = (voice.icon || '🔊') + ' ' + voice.name;
+  // Twitter/X: detect dark or dim mode via background color
+  // "Lights out" = rgb(0, 0, 0), "Dim" = rgb(21, 32, 43)
+  const bodyBgColor = window.getComputedStyle(body).backgroundColor;
+  const match = bodyBgColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+  if (match) {
+    const [, r, g, b] = match.map(Number);
+    // If average brightness is below 50, it's a dark background
+    if ((r + g + b) / 3 < 50) {
+      return true;
+    }
+  }
 
-    option.addEventListener('mouseover', () => {
-      option.style.background = '#f0f0f0';
-    });
-    option.addEventListener('mouseout', () => {
-      option.style.background = 'transparent';
-    });
+  // Fallback: OS-level dark mode preference
+  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    return true;
+  }
 
-    option.addEventListener('click', () => {
-      // Call the voice player with selected voice
-      VOL_Player.speak(text, voice);
-      picker.remove();
-    });
+  return false;
+}
 
-    picker.appendChild(option);
+// ========================================
+// Floating Playback Control Bar
+// ========================================
+
+/**
+ * Create and show the floating playback control bar for single-post mode.
+ * Provides pause/resume, speed up/down, and stop controls.
+ * The returned element is removed automatically when speech ends naturally.
+ * @returns {HTMLElement} The bar element
+ */
+function volShowPlaybackBar() {
+  // Remove any existing playback bar (e.g. user clicked another post)
+  const existing = document.querySelector('.vol-playback-bar');
+  if (existing) existing.remove();
+
+  const bar = document.createElement('div');
+  bar.className = 'vol-playback-bar';
+
+  // ── Status label ──────────────────────────────────────────────────
+  const label = document.createElement('span');
+  label.className = 'vol-pb-label';
+  label.textContent = '🔊 Playing...';
+  bar.appendChild(label);
+
+  // ── Speed cluster ─────────────────────────────────────────────────
+  const speedWrap = document.createElement('div');
+  speedWrap.className = 'vol-pb-speed';
+
+  const slowBtn = document.createElement('button');
+  slowBtn.className = 'vol-pb-btn';
+  slowBtn.title = 'Slower';
+  slowBtn.textContent = '⏪';
+
+  const speedDisplay = document.createElement('span');
+  speedDisplay.className = 'vol-pb-speed-value';
+  speedDisplay.textContent = '1.0x';
+
+  const fastBtn = document.createElement('button');
+  fastBtn.className = 'vol-pb-btn';
+  fastBtn.title = 'Faster';
+  fastBtn.textContent = '⏩';
+
+  slowBtn.addEventListener('click', () => {
+    VOL_Player.speedDown();
+    speedDisplay.textContent = VOL_Player.speedMultiplier.toFixed(2).replace(/\.?0+$/, '') + 'x';
   });
 
-  // Position picker near the trigger button
-  const rect = triggerButton.getBoundingClientRect();
-  picker.style.top = (rect.bottom + 5) + 'px';
-  picker.style.left = (rect.left - 100) + 'px';
+  fastBtn.addEventListener('click', () => {
+    VOL_Player.speedUp();
+    speedDisplay.textContent = VOL_Player.speedMultiplier.toFixed(2).replace(/\.?0+$/, '') + 'x';
+  });
 
-  // Add to page
-  document.body.appendChild(picker);
+  speedWrap.appendChild(slowBtn);
+  speedWrap.appendChild(speedDisplay);
+  speedWrap.appendChild(fastBtn);
+  bar.appendChild(speedWrap);
 
-  // Close on click outside
-  setTimeout(() => {
-    document.addEventListener('click', function closeOnOutside(e) {
-      if (!picker.contains(e.target) && e.target !== triggerButton) {
-        picker.remove();
-        document.removeEventListener('click', closeOnOutside);
-      }
-    });
-  }, 0);
+  // ── Pause / Resume button ─────────────────────────────────────────
+  const pauseBtn = document.createElement('button');
+  pauseBtn.className = 'vol-pb-btn';
+  pauseBtn.title = 'Pause';
+  pauseBtn.textContent = '⏸';
+
+  pauseBtn.addEventListener('click', () => {
+    if (VOL_Player.isPaused) {
+      VOL_Player.resume();
+      pauseBtn.textContent = '⏸';
+      pauseBtn.title = 'Pause';
+      label.textContent = '🔊 Playing...';
+    } else {
+      VOL_Player.pause();
+      pauseBtn.textContent = '▶';
+      pauseBtn.title = 'Resume';
+      label.textContent = '⏸ Paused';
+    }
+  });
+  bar.appendChild(pauseBtn);
+
+  // ── Stop button ───────────────────────────────────────────────────
+  const stopBtn = document.createElement('button');
+  stopBtn.className = 'vol-pb-btn';
+  stopBtn.title = 'Stop';
+  stopBtn.textContent = '⏹';
+
+  stopBtn.addEventListener('click', () => {
+    VOL_Player.stop();
+    bar.remove();
+  });
+  bar.appendChild(stopBtn);
+
+  document.body.appendChild(bar);
+  return bar;
 }
 
 // ========================================
@@ -232,7 +284,8 @@ function volShowVoicePicker(text, triggerButton, availableVoices) {
 // ========================================
 
 /**
- * Create a speaker button for a post
+ * Create a speaker button for a post.
+ * On click, reads the post immediately using the voice selected in the popup.
  * @param {HTMLElement} postEl - The post element
  * @returns {HTMLElement} The speaker button
  */
@@ -240,84 +293,56 @@ function volCreateSpeakerButton(postEl) {
   const button = document.createElement('button');
   button.className = 'vol-speaker-button';
   button.title = 'Speak this post';
-  button.style.cssText = `
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-size: 20px;
-    padding: 8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: opacity 0.2s;
-  `;
   button.textContent = '🔊';
-
-  button.addEventListener('mouseover', () => {
-    button.style.opacity = '0.7';
-  });
-  button.addEventListener('mouseout', () => {
-    button.style.opacity = '1';
-  });
 
   button.addEventListener('click', async (e) => {
     e.stopPropagation();
+
     const text = volExtractText(postEl);
     if (!text) {
-      alert('Could not extract text from this post');
+      alert('Could not extract text from this post.');
       return;
     }
 
-    // Get available voices (async)
+    // Load the voice chosen by the user in the extension popup
     const user = await VOL_Storage.getUser();
-    const availableVoices = VOL_getAvailableVoices(user);
+    const voiceConfig = VOL_getVoiceById(user.selectedVoice || 'newsAnchor');
 
-    if (!availableVoices || availableVoices.length === 0) {
-      alert('No voices available. Please configure voices in the extension.');
-      return;
-    }
+    // Reset speed to 1× for each new post
+    VOL_Player._speedMultiplier = 1.0;
 
-    // Show voice picker
-    volShowVoicePicker(text, button, availableVoices);
+    // Show playback bar and begin speaking
+    const bar = volShowPlaybackBar();
+
+    // When speech ends naturally, remove the bar
+    VOL_Player.speak(text, voiceConfig, () => {
+      bar.remove();
+    });
   });
 
   return button;
 }
 
 /**
- * Inject speaker button into a post as an absolutely positioned floating button
+ * Inject a speaker button into a post element.
+ * Skips posts that have already been processed.
  * @param {HTMLElement} postEl - The post element
  */
 function volInjectSpeakerButton(postEl) {
-  // Check if already processed
-  if (postEl.getAttribute('data-vol-processed') === 'true') {
-    return;
-  }
+  // Guard: postEl must be valid before any attribute access
+  if (!postEl) return;
 
-  // Mark as processed
+  // Skip if already processed
+  if (postEl.getAttribute('data-vol-processed') === 'true') return;
   postEl.setAttribute('data-vol-processed', 'true');
 
-  if (!postEl) {
-    return;
-  }
-
-  // Ensure post has position context for absolute positioning
+  // Ensure post has position context so the absolute button renders correctly
   const positionValue = window.getComputedStyle(postEl).position;
   if (positionValue === 'static') {
     postEl.style.position = 'relative';
   }
 
-  // Create and inject button
-  const button = volCreateSpeakerButton(postEl);
-
-  // Style button for absolute positioning in top-right corner
-  button.style.position = 'absolute';
-  button.style.top = '8px';
-  button.style.right = '8px';
-  button.style.zIndex = '100';
-
-  // Append directly to post
-  postEl.appendChild(button);
+  postEl.appendChild(volCreateSpeakerButton(postEl));
 }
 
 // ========================================
@@ -331,23 +356,6 @@ function volInjectSpeakerButton(postEl) {
 function volCreateSeriesBar() {
   const bar = document.createElement('div');
   bar.className = 'vol-series-bar';
-  bar.style.cssText = `
-    position: fixed;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    padding: 12px 20px;
-    border-radius: 25px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-    z-index: 9999;
-    font-size: 14px;
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    font-weight: 500;
-  `;
 
   // Status text
   const statusText = document.createElement('span');
@@ -364,22 +372,6 @@ function volCreateSeriesBar() {
   pauseBtn.className = 'vol-series-pause-btn';
   pauseBtn.textContent = '⏸';
   pauseBtn.title = 'Pause';
-  pauseBtn.style.cssText = `
-    background: rgba(255, 255, 255, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.4);
-    color: white;
-    cursor: pointer;
-    padding: 6px 12px;
-    border-radius: 15px;
-    font-size: 12px;
-    transition: background 0.2s;
-  `;
-  pauseBtn.addEventListener('mouseover', () => {
-    pauseBtn.style.background = 'rgba(255, 255, 255, 0.3)';
-  });
-  pauseBtn.addEventListener('mouseout', () => {
-    pauseBtn.style.background = 'rgba(255, 255, 255, 0.2)';
-  });
   buttons.appendChild(pauseBtn);
 
   // Stop button
@@ -387,27 +379,11 @@ function volCreateSeriesBar() {
   stopBtn.className = 'vol-series-stop-btn';
   stopBtn.textContent = '⏹';
   stopBtn.title = 'Stop';
-  stopBtn.style.cssText = `
-    background: rgba(255, 255, 255, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.4);
-    color: white;
-    cursor: pointer;
-    padding: 6px 12px;
-    border-radius: 15px;
-    font-size: 12px;
-    transition: background 0.2s;
-  `;
-  stopBtn.addEventListener('mouseover', () => {
-    stopBtn.style.background = 'rgba(255, 255, 255, 0.3)';
-  });
-  stopBtn.addEventListener('mouseout', () => {
-    stopBtn.style.background = 'rgba(255, 255, 255, 0.2)';
-  });
   buttons.appendChild(stopBtn);
 
   bar.appendChild(buttons);
 
-  // Store references to buttons and status text
+  // Store references for use by volStartHashtagSeries
   bar.statusText = statusText;
   bar.pauseBtn = pauseBtn;
   bar.stopBtn = stopBtn;
@@ -416,17 +392,24 @@ function volCreateSeriesBar() {
 }
 
 /**
- * Start hashtag series playback
+ * Start hashtag series playback.
+ * Reads all visible posts containing the configured hashtag, one by one.
  */
 async function volStartHashtagSeries() {
   const user = await VOL_Storage.getUser();
   if (!user || !user.hashtagSeries || !user.hashtagSeries.active) {
-    console.warn('Hashtag series not configured');
+    console.warn('[VOL] Hashtag series not configured or not active');
     return;
   }
 
   const config = user.hashtagSeries;
-  const hashtag = config.hashtag;
+  const hashtag = (config.hashtag || '').trim();
+
+  // Guard: empty hashtag would match every post
+  if (!hashtag) {
+    console.warn('[VOL] Hashtag series: hashtag is empty, aborting');
+    return;
+  }
 
   // Get all posts with the hashtag
   const posts = volGetHashtagPosts(hashtag);
@@ -440,7 +423,7 @@ async function volStartHashtagSeries() {
   const availableVoices = VOL_getAvailableVoices(user);
 
   // Get the default voice or first available
-  const defaultVoiceId = config.voiceId || (availableVoices[0]?.id);
+  const defaultVoiceId = config.voiceId || availableVoices[0]?.id;
   const voice = VOL_getVoiceById(defaultVoiceId);
 
   if (!voice) {
@@ -452,14 +435,14 @@ async function volStartHashtagSeries() {
   const seriesBar = volCreateSeriesBar();
   document.body.appendChild(seriesBar);
 
-  // Update status
+  // Update status text
   function updateStatus(current, total) {
     seriesBar.statusText.textContent = `Series: ${current} / ${total}`;
   }
 
   // Setup button handlers
   seriesBar.pauseBtn.addEventListener('click', () => {
-    VOL_Player.pause?.();
+    VOL_Player.pause();
   });
 
   seriesBar.stopBtn.addEventListener('click', () => {
@@ -467,7 +450,6 @@ async function volStartHashtagSeries() {
     seriesBar.remove();
   });
 
-  // Play the series
   updateStatus(1, posts.length);
 
   VOL_Player.speakSeries(
@@ -479,12 +461,13 @@ async function volStartHashtagSeries() {
       voiceBank: availableVoices
     },
     (index) => {
-      // Progress callback
+      // Progress callback: index is 0-based
       updateStatus(index + 1, posts.length);
     },
     () => {
       // Complete callback
       seriesBar.statusText.textContent = 'Series complete ✓';
+      seriesBar.classList.add('vol-complete');
       seriesBar.pauseBtn.style.display = 'none';
       seriesBar.stopBtn.textContent = '✕';
       seriesBar.stopBtn.title = 'Close';
@@ -509,38 +492,33 @@ function volProcessVisiblePosts() {
     ? 'div[role="article"]'
     : 'article[data-testid="tweet"]';
 
-  const posts = document.querySelectorAll(selector);
-  posts.forEach(post => {
+  document.querySelectorAll(selector).forEach(post => {
     volInjectSpeakerButton(post);
   });
 }
 
 /**
- * Setup MutationObserver to watch for new posts
+ * Setup MutationObserver to watch for new posts added as user scrolls
  */
 function volSetupMutationObserver() {
+  const selector = VOL_PLATFORM === 'facebook'
+    ? 'div[role="article"]'
+    : 'article[data-testid="tweet"]';
+
   const observer = new MutationObserver((mutations) => {
-    // Process new posts added to the DOM
     mutations.forEach(mutation => {
       mutation.addedNodes.forEach(node => {
-        if (node.nodeType === 1) { // Element node
-          // Check if this node is a post
-          const selector = VOL_PLATFORM === 'facebook'
-            ? 'div[role="article"]'
-            : 'article[data-testid="tweet"]';
+        if (node.nodeType !== 1) return; // Element nodes only
 
-          if (node.matches?.(selector)) {
-            volInjectSpeakerButton(node);
-          }
-
-          // Check if children contain posts
-          const posts = node.querySelectorAll?.(selector);
-          if (posts) {
-            posts.forEach(post => {
-              volInjectSpeakerButton(post);
-            });
-          }
+        // Check if this node is itself a post
+        if (node.matches?.(selector)) {
+          volInjectSpeakerButton(node);
         }
+
+        // Check if any descendants are posts
+        node.querySelectorAll?.(selector).forEach(post => {
+          volInjectSpeakerButton(post);
+        });
       });
     });
   });
@@ -557,9 +535,11 @@ function volSetupMutationObserver() {
 // Message Handling from Background Script
 // ========================================
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.action === 'stopSpeaking') {
     VOL_Player.stop();
+    // Also remove any floating playback bar
+    document.querySelector('.vol-playback-bar')?.remove();
     sendResponse({ success: true });
   } else if (message.action === 'startSeries') {
     volStartHashtagSeries();
@@ -580,15 +560,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // Initialization
 // ========================================
 
-// Process posts when the page loads
 async function volInit() {
   volProcessVisiblePosts();
   volSetupMutationObserver();
 
-  // Check for hashtag series configuration
+  // Auto-start series playback if a hashtag series is saved and active
   const user = await VOL_Storage.getUser();
   if (user?.hashtagSeries?.hashtag) {
-    // Show a "Play Series" button if hashtag series is configured
     setTimeout(() => volStartHashtagSeries(), 2000);
   }
 }
